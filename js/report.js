@@ -20,7 +20,10 @@ TIM.photoSrc = function (inspection, key) {
 
 TIM.photoCell = function (src, alt, key, inspection, view) {
   if (!src) return `<div class="photo-empty">${TIM.escapeHtml(alt || "Foto")}</div>`;
-  const v = view || TIM.photoViewOf(inspection, key);
+  const v = TIM.normalizePhotoView(view || TIM.photoViewOf(inspection, key));
+  v.scale = 1;
+  v.x = 50;
+  v.y = 50;
   return `<div class="photo-frame" data-photo-key="${TIM.escapeHtml(key || "")}">
     <img src="${src}" alt="${TIM.escapeHtml(alt || "")}" draggable="false" style="${TIM.photoTransformStyle(v)}">
   </div>`;
@@ -31,6 +34,9 @@ TIM.findingPhotoCell = function (row, kind, index) {
   if (!TIM.isPhotoSrc(src)) return "";
   const view = kind === "eksterior" ? row.paintView : row.photoView;
   const v = TIM.normalizePhotoView(view);
+  v.scale = 1;
+  v.x = 50;
+  v.y = 50;
   const group = kind === "eksterior" ? "eksterior" : "";
   const field = kind === "eksterior" ? "paintScanner" : "photo";
   const bind = group

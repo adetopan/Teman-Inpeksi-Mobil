@@ -61,38 +61,66 @@ TIM.ensureStore = async function () {
   }
 };
 
-TIM.getAllInspections = async function () {
+TIM.getLocalInspections = async function () {
   await TIM.ensureStore();
-  let rows = [];
-  if (TIM.useLocal) {
-    rows = Object.values(TIM.readLocal());
-  } else {
-    const db = await TIM.openDb();
-    rows = await new Promise((resolve, reject) => {
-      const tx = db.transaction("inspections", "readonly");
-      const req = tx.objectStore("inspections").getAll();
-      req.onsuccess = () => resolve(req.result || []);
-      req.onerror = () => reject(req.error);
+  if (TIM.useLocal) return Object.values(TIM.readLocal());
+  const db = await TIM.openDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction("inspections", "readonly");
+    const req = tx.objectStore("inspections").getAll();
+    req.onsuccess = () => resolve(req.result || []);
+    req.onerror = () => reject(req.error);
+  });
+};
+
+TIM.getAllInspections = async function () {
+  const map = {};
+  (await TIM.getLocalInspections()).forEach((item) => {
+    if (item && item.id) map[item.id] = item;
+  });
+  try {
+    const res = await fetch("/api/list-inspections");
+    const data = await res.json();
+    (data.items || []).forEach((item) => {
+      if (!item || !item.id) return;
+      const prev = map[item.id];
+      if (!prev || String(item.updatedAt || "") > String(prev.updatedAt || "")) {
+        map[item.id] = Object.assign({}, prev || {}, item);
+      }
     });
-  }
-  rows.sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
+  } catch (err) {}
+  const rows = Object.values(map);
+  rows.sort((a, b) => String(b.updatedAt || "").localeCompare(String(a.updatedAt || "")));
   return rows;
 };
 
 TIM.getInspection = async function (id) {
   await TIM.ensureStore();
-  if (TIM.useLocal) return TIM.readLocal()[id] || null;
-  const db = await TIM.openDb();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction("inspections", "readonly");
-    const req = tx.objectStore("inspections").get(id);
-    req.onsuccess = () => resolve(req.result || null);
-    req.onerror = () => reject(req.error);
-  });
+  let item = null;
+  if (TIM.useLocal) item = TIM.readLocal()[id] || null;
+  else {
+    const db = await TIM.openDb();
+    item = await new Promise((resolve, reject) => {
+      const tx = db.transaction("inspections", "readonly");
+      const req = tx.objectStore("inspections").get(id);
+      req.onsuccess = () => resolve(req.result || null);
+      req.onerror = () => reject(req.error);
+    });
+  }
+  if (item && item.id) return item;
+  try {
+    const res = await fetch("/api/get-inspection?id=" + encodeURIComponent(id));
+    if (!res.ok) return null;
+    const cloud = await res.json();
+    if (cloud && cloud.id) {
+      await TIM.saveInspectionLocal(cloud);
+      return cloud;
+    }
+  } catch (err) {}
+  return null;
 };
 
-TIM.saveInspection = async function (inspection) {
-  inspection.updatedAt = new Date().toISOString();
+TIM.saveInspectionLocal = async function (inspection) {
   await TIM.ensureStore();
   if (TIM.useLocal) {
     const map = TIM.readLocal();
@@ -109,21 +137,104 @@ TIM.saveInspection = async function (inspection) {
   });
 };
 
+TIM.dataUrlToBlob = function (dataUrl) {
+  const parts = String(dataUrl).split(",");
+  const mime = (parts[0].match(/data:([^;]+)/) || [])[1] || "image/jpeg";
+  const binary = atob(parts[1] || "");
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+  return new Blob([bytes], { type: mime });
+};
+
+TIM.uploadPhotoBlob = async function (src, filename) {
+  if (!src) return "";
+  if (!String(src).startsWith("data:")) return src;
+  const blob = TIM.dataUrlToBlob(src);
+  const res = await fetch("/api/upload-photo", {
+    method: "POST",
+    headers: {
+      "Content-Type": blob.type || "image/jpeg",
+      "x-filename": filename
+    },
+    body: blob
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.url) throw new Error(data.error || "Gagal unggah foto");
+  return data.url;
+};
+
+TIM.prepareCloudInspection = async function (inspection) {
+  const copy = JSON.parse(JSON.stringify(inspection));
+  copy.photos = copy.photos || {};
+  const keys = Object.keys(copy.photos);
+  for (let i = 0; i < keys.length; i += 1) {
+    const key = keys[i];
+    copy.photos[key] = await TIM.uploadPhotoBlob(copy.photos[key], copy.id + "-" + key + ".jpg");
+  }
+  const groups = ["fiturInterior", "interior", "eksterior", "kakiKaki", "mesin", "performa"];
+  for (let g = 0; g < groups.length; g += 1) {
+    const rows = copy[groups[g]] || [];
+    for (let r = 0; r < rows.length; r += 1) {
+      const row = rows[r];
+      if (TIM.isPhotoSrc(row.photo) && String(row.photo).startsWith("data:")) {
+        row.photo = await TIM.uploadPhotoBlob(row.photo, copy.id + "-" + groups[g] + "-" + r + ".jpg");
+      }
+      if (TIM.isPhotoSrc(row.paintScanner) && String(row.paintScanner).startsWith("data:")) {
+        row.paintScanner = await TIM.uploadPhotoBlob(row.paintScanner, copy.id + "-paint-" + r + ".jpg");
+      }
+    }
+  }
+  return copy;
+};
+
+TIM.pushCloudInspection = async function (inspection) {
+  if (!inspection || inspection.id === "sample_livina_2015") return;
+  const payload = await TIM.prepareCloudInspection(inspection);
+  const res = await fetch("/api/save-inspection", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload)
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || "Gagal simpan ke server");
+  ["photos", "fiturInterior", "interior", "eksterior", "kakiKaki", "mesin", "performa"].forEach((key) => {
+    if (payload[key]) inspection[key] = payload[key];
+  });
+};
+
+TIM.saveInspection = async function (inspection) {
+  inspection.updatedAt = new Date().toISOString();
+  await TIM.saveInspectionLocal(inspection);
+  try {
+    await TIM.pushCloudInspection(inspection);
+  } catch (err) {
+    console.warn(err);
+  }
+  return inspection;
+};
+
 TIM.deleteInspection = async function (id) {
   await TIM.ensureStore();
   if (TIM.useLocal) {
     const map = TIM.readLocal();
     delete map[id];
     TIM.writeLocal(map);
-    return;
+  } else {
+    const db = await TIM.openDb();
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction("inspections", "readwrite");
+      tx.objectStore("inspections").delete(id);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
   }
-  const db = await TIM.openDb();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction("inspections", "readwrite");
-    tx.objectStore("inspections").delete(id);
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error);
-  });
+  try {
+    await fetch("/api/delete-inspection", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: id })
+    });
+  } catch (err) {}
 };
 
 TIM.fileToDataUrl = function (file) {

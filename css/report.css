@@ -127,7 +127,7 @@
 }
 .photo-box, .photo-slot {
   position: relative;
-  background: #fff;
+  background: #3d85c6;
   padding: 0;
   overflow: hidden;
 }
@@ -148,12 +148,12 @@
   display: block;
   pointer-events: none;
   user-select: none;
-  background: #111;
+  background: #3d85c6;
 }
 .finding-photo {
-  height: 32mm;
+  height: 36mm;
   padding: 0 !important;
-  background: #fff !important;
+  background: #3d85c6 !important;
   position: relative;
   overflow: hidden;
 }
@@ -167,8 +167,8 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  color: #666;
-  background: #f3f3f3;
+  color: transparent;
+  background: #3d85c6;
 }
 .colhead {
   background: #45818e;

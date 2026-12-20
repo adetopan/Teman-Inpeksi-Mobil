@@ -8,7 +8,8 @@ TIM.state = {
   section: "detail",
   dirty: false,
   isDraft: false,
-  waPhone: ""
+  waPhone: "",
+  billing: { count: 0, feeOwner: 0, feeInspector: 0, feeTotal: 0 }
 };
 
 TIM.$ = (sel, root = document) => root.querySelector(sel);
@@ -64,12 +65,56 @@ TIM.cleanupBlankInspections = async function () {
   }
 };
 
+TIM.loadBilling = async function () {
+  try {
+    const data = await fetch("/api/billing").then((res) => res.json());
+    TIM.state.billing = data;
+  } catch (err) {
+    TIM.state.billing = { count: 0, feeOwner: 0, feeInspector: 0, feeTotal: 0 };
+  }
+};
+
 TIM.loadDashboard = async function () {
   await TIM.cleanupBlankInspections();
   TIM.state.inspections = await TIM.getAllInspections();
+  await TIM.loadBilling();
   TIM.state.view = "dashboard";
   TIM.state.isDraft = false;
   TIM.render();
+};
+
+TIM.chargeReportIfNeeded = async function () {
+  const item = TIM.state.current;
+  if (!item || item.id === "sample_livina_2015" || item.billedAt) return;
+  item.billedAt = new Date().toISOString();
+  item.feeOwner = 50000;
+  item.feeInspector = 50000;
+  await TIM.saveInspection(item);
+  try {
+    await fetch("/api/billing", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        id: item.id,
+        platNomor: item.platNomor,
+        billedAt: item.billedAt
+      })
+    });
+  } catch (err) {}
+};
+
+TIM.copyReportLink = async function () {
+  if (!TIM.state.current || TIM.state.isDraft) {
+    TIM.toast("Simpan inspeksi dulu sebelum membagikan tautan", "error");
+    return;
+  }
+  const url = location.origin + location.pathname + "#/report/" + TIM.state.current.id;
+  try {
+    await navigator.clipboard.writeText(url);
+    TIM.toast("Tautan report disalin. Bisa dibuka di browser lain.", "success");
+  } catch (err) {
+    window.prompt("Salin tautan report:", url);
+  }
 };
 
 TIM.openEditor = async function (id) {
@@ -193,6 +238,7 @@ TIM.saveCurrent = async function (silent) {
       TIM.toast("Isi plat nomor atau merk/model dulu sebelum menyimpan", "error");
       return false;
     }
+    if (!silent) TIM.toast("Menyimpan ke server agar bisa dibuka di browser lain...", "info");
     await TIM.saveInspection(TIM.state.current);
     TIM.state.isDraft = false;
     TIM.state.dirty = false;
@@ -398,8 +444,9 @@ TIM.whatsappText = function (inspection) {
     "Grade: " + (inspection.grade || "-"),
     "Lokasi: " + (inspection.lokasi || "-"),
     "Kesimpulan: " + (inspection.kesimpulanTabrak || "-") + " / " + (inspection.kesimpulanBanjir || "-"),
-    "Total Estimasi: " + (TIM.formatRupiah(TIM.collectHarga(inspection)) || "Rp0")
-  ].join("\n");
+    "Total Estimasi: " + (TIM.formatRupiah(TIM.collectHarga(inspection)) || "Rp0"),
+    inspection.id ? "Lihat report: " + location.origin + location.pathname + "#/report/" + inspection.id : ""
+  ].filter(Boolean).join("\n");
 };
 
 TIM.renderReportCanvas = async function () {
@@ -418,16 +465,31 @@ TIM.renderReportCanvas = async function () {
   });
 };
 
-TIM.buildPdfFromCanvas = function (canvas) {
+TIM.pdfBreakPositions = function (sheet, canvas) {
+  const rect = sheet.getBoundingClientRect();
+  const scale = canvas.width / Math.max(rect.width, 1);
+  const rows = Array.from(sheet.querySelectorAll("tr"));
+  const bottoms = rows.map((row) => Math.round((row.getBoundingClientRect().bottom - rect.top) * scale));
+  return bottoms.filter((y) => y > 8 && y < canvas.height - 8);
+};
+
+TIM.buildPdfFromCanvas = function (canvas, breakYs) {
   const pdf = new window.jspdf.jsPDF("p", "mm", "a4");
   const pageWidth = 210;
   const pageHeight = 297;
   const pxPerMm = canvas.width / pageWidth;
   const pageHeightPx = Math.round(pageHeight * pxPerMm);
+  const points = (breakYs || []).slice().sort((a, b) => a - b);
   let y = 0;
   let page = 0;
-  while (y < canvas.height) {
-    const sliceH = Math.min(pageHeightPx, canvas.height - y);
+  while (y < canvas.height - 2) {
+    const limit = y + pageHeightPx;
+    let cut = Math.min(canvas.height, limit);
+    if (cut < canvas.height) {
+      const safe = points.filter((pos) => pos > y + 80 && pos <= limit);
+      if (safe.length) cut = safe[safe.length - 1];
+    }
+    const sliceH = Math.max(1, cut - y);
     const slice = document.createElement("canvas");
     slice.width = canvas.width;
     slice.height = sliceH;
@@ -440,15 +502,16 @@ TIM.buildPdfFromCanvas = function (canvas) {
     const img = slice.toDataURL("image/jpeg", 0.96);
     if (page > 0) pdf.addPage();
     pdf.addImage(img, "JPEG", 0, 0, pageWidth, sliceH / pxPerMm, undefined, "MEDIUM");
-    y += sliceH;
+    y = cut;
     page += 1;
   }
   return pdf.output("blob");
 };
 
 TIM.buildPdfBlob = async function () {
+  const sheet = TIM.$(".sheet");
   const canvas = await TIM.renderReportCanvas();
-  return TIM.buildPdfFromCanvas(canvas);
+  return TIM.buildPdfFromCanvas(canvas, TIM.pdfBreakPositions(sheet, canvas));
 };
 
 TIM.canvasToJpegBlob = function (canvas) {
@@ -524,9 +587,9 @@ TIM.downloadColoredPdf = async function () {
   TIM.toast("Menyiapkan PDF berwarna...", "info");
   try {
     await TIM.waitForImages(document);
-    const canvas = await TIM.renderReportCanvas();
-    const blob = TIM.buildPdfFromCanvas(canvas);
+    const blob = await TIM.buildPdfBlob();
     TIM.downloadBlob(blob, TIM.reportFileName(TIM.state.current));
+    await TIM.chargeReportIfNeeded();
     TIM.toast("PDF berwarna berhasil diunduh", "success");
   } catch (err) {
     TIM.toast("Gagal membuat PDF berwarna. Membuka dialog cetak...", "error");
@@ -582,8 +645,7 @@ TIM.shareWhatsApp = async function () {
   }
   TIM.toast("Menyiapkan PDF dan mengirim ke WhatsApp...", "info");
   try {
-    const canvas = await TIM.renderReportCanvas();
-    const pdfBlob = TIM.buildPdfFromCanvas(canvas);
+    const pdfBlob = await TIM.buildPdfBlob();
     const filename = TIM.reportFileName(TIM.state.current);
     const pdfFile = new File([pdfBlob], filename, { type: "application/pdf" });
     let fileUrl = "";
@@ -598,12 +660,14 @@ TIM.shareWhatsApp = async function () {
 
     if (fileUrl) {
       TIM.openWhatsAppChat(phone, text);
+      await TIM.chargeReportIfNeeded();
       TIM.toast("Aplikasi WhatsApp dibuka. File PDF ada sebagai tautan di pesan.", "success");
       return;
     }
 
     TIM.downloadBlob(pdfBlob, filename);
     TIM.openWhatsAppChat(phone, text);
+    await TIM.chargeReportIfNeeded();
     TIM.toast("Aplikasi WhatsApp dibuka. Lampirkan PDF yang baru diunduh.", "success");
   } catch (err) {
     TIM.toast("Gagal membuat PDF: " + (err && err.message ? err.message : err), "error");
@@ -611,6 +675,7 @@ TIM.shareWhatsApp = async function () {
 };
 
 TIM.renderDashboard = function () {
+  const bill = TIM.state.billing || {};
   const q = TIM.state.query.toLowerCase();
   const rows = TIM.state.inspections.filter((item) => {
     const blob = [item.platNomor, item.merk, item.model, item.tahun, item.lokasi, item.grade].join(" ").toLowerCase();
@@ -625,6 +690,10 @@ TIM.renderDashboard = function () {
       </div>
       <button class="btn primary" data-action="new">+ Inspeksi Baru</button>
     </section>
+    <div class="billing-box">
+      <p><strong>Biaya report:</strong> Rp100.000 per report yang sudah dicetak PDF / dikirim WhatsApp (bukan saat draf disimpan).</p>
+      <p>TIM / Anda: <strong>${TIM.escapeHtml(TIM.formatRupiah(bill.feeOwner || 0) || "Rp0")}</strong> · Inspector: <strong>${TIM.escapeHtml(TIM.formatRupiah(bill.feeInspector || 0) || "Rp0")}</strong> · ${bill.count || 0} report tertagih</p>
+    </div>
     <div class="toolbar">
       <input id="search" type="search" placeholder="Cari plat, merk, model, lokasi..." value="${TIM.escapeHtml(TIM.state.query)}">
       <span>${rows.length} laporan</span>
@@ -886,6 +955,7 @@ TIM.renderReportView = function () {
       <button class="btn primary" data-action="print">Cetak / Simpan PDF</button>
       <input id="waPhone" type="tel" placeholder="No. WhatsApp, contoh 0812..." value="${TIM.escapeHtml(TIM.state.waPhone || "")}">
       <button class="btn wa" data-action="whatsapp">Kirim WhatsApp</button>
+      <button class="btn" data-action="copy-link">Salin tautan report</button>
     </div>
     <p class="photo-hint no-print">Foto di report sudah terkunci sesuai pengaturan saat isi data.</p>
     <div class="report-stage">${TIM.renderReport(TIM.state.current)}</div>
@@ -937,6 +1007,7 @@ TIM.bind = function () {
       }
       if (action === "print") TIM.downloadColoredPdf();
       if (action === "whatsapp") TIM.shareWhatsApp();
+      if (action === "copy-link") TIM.copyReportLink();
       if (action === "section") {
         TIM.collectForm();
         TIM.state.section = el.dataset.section;

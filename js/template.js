@@ -136,7 +136,10 @@ TIM.createBlankInspection = function () {
     catatan1: "Saran Check Cooling System seperti Waterpump Dan Thermostat Karena Usia Unit sudah Mencapai waktunya Service dan Pembersihan",
     catatan2: "Khusus Transmisi Matic CVT, DCT untuk Saat ini normal Time Lag dan Shiftingnya. Tapi untuk Matic tidak bisa di prediksi usia bertahan beberapa lama. untuk menentuka usia perlu Overhaul/Bongkar kodisi Matic sedangkan Inspeksi tidak memngukinkan untuk pembongkaran",
     photos: {},
-    photoFocus: {}
+    photoFocus: {},
+    billedAt: "",
+    feeOwner: 0,
+    feeInspector: 0
   };
 };
 

@@ -239,8 +239,16 @@ body {
   object-position: center;
   display: block;
   pointer-events: none;
-  background: #111;
+  background: #3d85c6;
 }
+.billing-box {
+  margin: 16px 0 0;
+  padding: 14px 16px;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.billing-box strong { color: #1f4e79; }
 .zoom-bar {
   position: absolute;
   right: 8px;
