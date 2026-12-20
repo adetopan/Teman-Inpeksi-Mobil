@@ -1,0 +1,205 @@
+.sheet {
+  position: relative;
+  width: 210mm;
+  min-height: 297mm;
+  background: #fff;
+  color: #000;
+  font-family: Arial, Helvetica, sans-serif;
+  padding: 8mm 10mm 8mm 12mm;
+  box-shadow: 0 10px 30px rgba(0,0,0,.12);
+}
+.sheet .side {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 6mm;
+  background: #3d85c6;
+}
+.sheet .side.left { left: 0; }
+.sheet .side.right { right: 0; }
+
+.report-head {
+  display: grid;
+  grid-template-columns: 38mm 1fr;
+  border: 1.5px solid #000;
+}
+.logo-cell {
+  background: #3d85c6;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 32mm;
+  border-right: 1.5px solid #000;
+}
+.logo-cell img { width: 32mm; height: 32mm; object-fit: contain; }
+.head-main { display: grid; grid-template-rows: 8mm 1fr; }
+.tanggal {
+  background: #3d85c6;
+  color: #000;
+  font-weight: 700;
+  font-size: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-bottom: 1.5px solid #000;
+}
+.title {
+  background: #000;
+  color: #fff;
+  font-size: 28px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: underline;
+}
+
+.grid {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  margin-top: -1px;
+}
+.grid.detail .label { width: 24%; }
+.grid.detail .value { width: 28%; }
+.grid.dokumen .label { width: 24%; }
+.grid.four .label { width: 28%; }
+.grid.four .value, .grid.four .safe, .grid.four .warn { width: 16%; }
+.grid.kesimpulan .concl, .grid.kesimpulan .concl-head { width: 34%; }
+.grid.kesimpulan .total, .grid.kesimpulan .concl-head:nth-child(2) { width: 18%; }
+.grid td {
+  border: 1px solid #000;
+  padding: 3px 5px;
+  font-size: 11px;
+  vertical-align: middle;
+}
+.section {
+  background: #b7b7b7;
+  text-align: center;
+  font-weight: 800;
+  font-size: 13px;
+}
+.grade {
+  background: #b7b7b7;
+  text-align: center;
+  font-weight: 800;
+  font-size: 22px;
+}
+.label {
+  background: #ffff00;
+  font-weight: 800;
+  width: 28%;
+}
+.value {
+  background: #3d85c6;
+  color: #000;
+  text-align: center;
+  font-weight: 700;
+}
+.note {
+  background: #d9ead3;
+  text-align: center;
+}
+.safe {
+  background: #d6eaf8;
+  color: #38761d;
+  text-align: center;
+  font-weight: 700;
+}
+.warn {
+  background: #d6eaf8;
+  color: #c00;
+  text-align: center;
+  font-weight: 700;
+}
+.photo-title {
+  background: #3d85c6;
+  text-align: center;
+  font-weight: 800;
+}
+.photo-box, .photo-slot {
+  position: relative;
+  background: #fff;
+  padding: 0;
+  overflow: hidden;
+}
+.photo-box { height: 72mm; }
+.sheet .photo-frame {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  cursor: grab;
+  touch-action: none;
+}
+.sheet .photo-frame:active { cursor: grabbing; }
+.sheet .photo-box img, .sheet .photo-slot img, .sheet .photo-frame img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  display: block;
+  pointer-events: none;
+  user-select: none;
+}
+.photo-empty {
+  height: 100%;
+  min-height: 28mm;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #666;
+  background: #f3f3f3;
+}
+.colhead {
+  background: #45818e;
+  color: #000;
+  text-align: center;
+  font-weight: 800;
+}
+.concl-head {
+  background: #ead1dc;
+  text-align: center;
+  font-weight: 800;
+}
+.concl {
+  background: #d6eaf8;
+  text-align: center;
+  font-weight: 700;
+}
+.total {
+  background: #d6eaf8;
+  text-align: center;
+  font-weight: 800;
+  font-size: 13px;
+}
+.special {
+  background: #ffff00;
+  font-weight: 700;
+  font-size: 10px;
+}
+.photos { margin-top: 0; }
+.photos tr, .grid tr { break-inside: avoid; page-break-inside: avoid; }
+.grid.kesimpulan { break-inside: avoid; page-break-inside: avoid; }
+.photo-banner, .photo-label {
+  background: #134f5c;
+  color: #fff;
+  text-align: center;
+  font-weight: 800;
+}
+.photo-label { width: 22%; }
+.photo-slot {
+  height: 48mm;
+}
+
+@media print {
+  @page { size: A4; margin: 6mm; }
+  .sheet {
+    width: auto;
+    min-height: auto;
+    box-shadow: none;
+    padding: 4mm 8mm 4mm 10mm;
+    page-break-after: always;
+  }
+  .photo-box { height: 70mm; }
+  .photo-slot { height: 52mm; }
+}
