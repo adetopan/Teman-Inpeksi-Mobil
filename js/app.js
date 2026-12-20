@@ -43,12 +43,16 @@ TIM.navigate = function (path) {
   location.hash = path;
 };
 
-TIM.toast = function (message) {
+TIM.toast = function (message, type) {
   const el = TIM.$("#toast");
+  if (!el) {
+    window.alert(message);
+    return;
+  }
   el.textContent = message;
-  el.classList.add("show");
+  el.className = "toast no-print show " + (type || "info");
   clearTimeout(TIM.toastTimer);
-  TIM.toastTimer = setTimeout(() => el.classList.remove("show"), 2200);
+  TIM.toastTimer = setTimeout(() => el.classList.remove("show"), 4500);
 };
 
 TIM.cleanupBlankInspections = async function () {
@@ -174,21 +178,28 @@ TIM.collectForm = function () {
 };
 
 TIM.saveCurrent = async function (silent) {
-  if (!TIM.state.current) return;
-  if (TIM.state.view === "edit") TIM.collectForm();
-  if (TIM.isBlankInspection(TIM.state.current)) {
-    TIM.toast("Isi minimal plat nomor atau merk/model sebelum menyimpan");
+  if (!TIM.state.current) return false;
+  try {
+    if (TIM.state.view === "edit") TIM.collectForm();
+    if (TIM.isBlankInspection(TIM.state.current)) {
+      TIM.toast("Isi plat nomor atau merk/model dulu sebelum menyimpan", "error");
+      return false;
+    }
+    await TIM.saveInspection(TIM.state.current);
+    TIM.state.isDraft = false;
+    TIM.state.dirty = false;
+    TIM.updateSaveState();
+    if (location.hash.indexOf("/baru") !== -1) {
+      TIM.navigate((TIM.state.view === "report" ? "/report/" : "/edit/") + TIM.state.current.id);
+    }
+    if (!silent) {
+      setTimeout(() => TIM.toast("Simpan berhasil", "success"), 50);
+    }
+    return true;
+  } catch (err) {
+    TIM.toast("Gagal menyimpan: " + (err && err.message ? err.message : err), "error");
     return false;
   }
-  await TIM.saveInspection(TIM.state.current);
-  TIM.state.isDraft = false;
-  TIM.state.dirty = false;
-  if (!silent) TIM.toast("Inspeksi tersimpan");
-  TIM.updateSaveState();
-  if (location.hash.indexOf("/baru") !== -1) {
-    TIM.navigate((TIM.state.view === "report" ? "/report/" : "/edit/") + TIM.state.current.id);
-  }
-  return true;
 };
 
 TIM.updateSaveState = function () {
@@ -396,49 +407,100 @@ TIM.downloadBlob = function (blob, filename) {
 };
 
 TIM.normalizeWaPhone = function (value) {
-  let phone = String(value || "").replace(/[^\d]/g, "");
+  let phone = String(value || "").replace(/[^\d+]/g, "");
+  if (phone.startsWith("+")) phone = phone.slice(1);
   if (phone.startsWith("0")) phone = "62" + phone.slice(1);
+  if (phone.startsWith("8")) phone = "62" + phone;
   return phone;
+};
+
+TIM.downloadColoredPdf = async function () {
+  TIM.toast("Menyiapkan PDF berwarna...", "info");
+  try {
+    await TIM.waitForImages(document);
+    const canvas = await TIM.renderReportCanvas();
+    const blob = TIM.buildPdfFromCanvas(canvas);
+    TIM.downloadBlob(blob, TIM.reportFileName(TIM.state.current));
+    TIM.toast("PDF berwarna berhasil diunduh", "success");
+  } catch (err) {
+    TIM.toast("Gagal membuat PDF berwarna. Membuka dialog cetak...", "error");
+    window.print();
+  }
+};
+
+TIM.openWhatsAppChat = function (phone, text) {
+  const encoded = encodeURIComponent(text);
+  const ua = navigator.userAgent || "";
+  const isAndroid = /Android/i.test(ua);
+  const appUrl = "whatsapp://send?phone=" + phone + "&text=" + encoded;
+  const intentUrl =
+    "intent://send?phone=" + phone + "&text=" + encoded +
+    "#Intent;scheme=whatsapp;package=com.whatsapp;end";
+  const url = isAndroid ? intentUrl : appUrl;
+  const a = document.createElement("a");
+  a.href = url;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+};
+
+TIM.uploadReportPdf = async function (blob, filename) {
+  const res = await fetch("/api/upload-report", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/pdf",
+      "x-filename": filename
+    },
+    body: blob
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.url) {
+    throw new Error(data.error || "Gagal mengunggah PDF");
+  }
+  return data.url;
 };
 
 TIM.shareWhatsApp = async function () {
   if (!TIM.state.current) return;
+  const phoneInput = TIM.$("#waPhone");
+  if (phoneInput) TIM.state.waPhone = phoneInput.value;
+  const phone = TIM.normalizeWaPhone(TIM.state.waPhone);
+  if (!phone || phone.length < 10) {
+    TIM.toast("Isi nomor WhatsApp tujuan dulu, contoh 0812xxxxxxx", "error");
+    if (phoneInput) phoneInput.focus();
+    return;
+  }
   if (TIM.state.isDraft || TIM.state.dirty) {
     const saved = await TIM.saveCurrent(true);
     if (!saved) return;
   }
-  TIM.toast("Menyiapkan PDF WhatsApp...");
+  TIM.toast("Menyiapkan PDF dan mengirim ke WhatsApp...", "info");
   try {
     const canvas = await TIM.renderReportCanvas();
     const pdfBlob = TIM.buildPdfFromCanvas(canvas);
     const filename = TIM.reportFileName(TIM.state.current);
     const pdfFile = new File([pdfBlob], filename, { type: "application/pdf" });
-    const imageFiles = await TIM.buildPageImageFiles(canvas, filename.replace(/\.pdf$/i, ""));
-    const text = TIM.whatsappText(TIM.state.current);
-    const phone = TIM.normalizeWaPhone(TIM.state.waPhone);
-    const shareFiles = [pdfFile].concat(imageFiles);
-
-    const shared = await TIM.tryShareFiles(shareFiles, filename, text);
-    if (shared) {
-      TIM.toast("Pilih WhatsApp agar PDF ikut terkirim");
-      return;
+    let fileUrl = "";
+    try {
+      fileUrl = await TIM.uploadReportPdf(pdfBlob, filename);
+    } catch (uploadErr) {
+      TIM.toast("Unggah file gagal, mencoba berbagi langsung...", "error");
     }
 
-    const imagesShared = imageFiles.length ? await TIM.tryShareFiles(imageFiles, filename, text) : false;
-    if (imagesShared) {
-      TIM.toast("Gambar laporan dibuka di berbagi. Pilih WhatsApp.");
+    const text = TIM.whatsappText(TIM.state.current) +
+      (fileUrl ? "\n\nFile report PDF:\n" + fileUrl : "");
+
+    if (fileUrl) {
+      TIM.openWhatsAppChat(phone, text);
+      TIM.toast("Aplikasi WhatsApp dibuka. File PDF ada sebagai tautan di pesan.", "success");
       return;
     }
 
     TIM.downloadBlob(pdfBlob, filename);
-    imageFiles.forEach((file, idx) => TIM.downloadBlob(file, file.name));
-    const wa = phone
-      ? "https://api.whatsapp.com/send?phone=" + phone + "&text=" + encodeURIComponent(text)
-      : "https://api.whatsapp.com/send?text=" + encodeURIComponent(text);
-    window.open(wa, "_blank");
-    TIM.toast("PDF dan foto report sudah diunduh. Lampirkan ke chat WhatsApp yang terbuka.");
+    TIM.openWhatsAppChat(phone, text);
+    TIM.toast("Aplikasi WhatsApp dibuka. Lampirkan PDF yang baru diunduh.", "success");
   } catch (err) {
-    TIM.toast("Gagal membuat PDF: " + (err && err.message ? err.message : err));
+    TIM.toast("Gagal membuat PDF: " + (err && err.message ? err.message : err), "error");
   }
 };
 
@@ -744,7 +806,7 @@ TIM.bind = function () {
       if (action === "report") TIM.navigate("/report/" + el.dataset.id);
       if (action === "delete") TIM.removeInspection(el.dataset.id);
       if (action === "back") TIM.leaveEditor();
-      if (action === "save") TIM.saveCurrent();
+      if (action === "save") await TIM.saveCurrent();
       if (action === "preview") {
         const saved = await TIM.saveCurrent(true);
         if (saved) TIM.navigate("/report/" + TIM.state.current.id);
@@ -753,9 +815,7 @@ TIM.bind = function () {
         const saved = await TIM.saveCurrent(true);
         if (saved) TIM.duplicateCurrent();
       }
-      if (action === "print") {
-        TIM.waitForImages(document).then(() => window.print());
-      }
+      if (action === "print") TIM.downloadColoredPdf();
       if (action === "whatsapp") TIM.shareWhatsApp();
       if (action === "section") {
         TIM.collectForm();

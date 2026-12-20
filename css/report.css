@@ -7,6 +7,14 @@
   font-family: Arial, Helvetica, sans-serif;
   padding: 8mm 10mm 8mm 12mm;
   box-shadow: 0 10px 30px rgba(0,0,0,.12);
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+  color-adjust: exact;
+}
+.sheet, .sheet * {
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+  color-adjust: exact;
 }
 .sheet .side {
   position: absolute;
@@ -135,11 +143,12 @@
 .sheet .photo-box img, .sheet .photo-slot img, .sheet .photo-frame img {
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
   object-position: center;
   display: block;
   pointer-events: none;
   user-select: none;
+  background: #fff;
 }
 .photo-empty {
   height: 100%;
@@ -188,18 +197,31 @@
 }
 .photo-label { width: 22%; }
 .photo-slot {
-  height: 48mm;
+  height: 56mm;
 }
 
 @media print {
   @page { size: A4; margin: 6mm; }
+  html, body {
+    background: #fff !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+    color-adjust: exact !important;
+  }
   .sheet {
     width: auto;
     min-height: auto;
     box-shadow: none;
     padding: 4mm 8mm 4mm 10mm;
     page-break-after: always;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+  .sheet * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+    color-adjust: exact !important;
   }
   .photo-box { height: 70mm; }
-  .photo-slot { height: 52mm; }
+  .photo-slot { height: 56mm; }
 }
