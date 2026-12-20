@@ -117,17 +117,17 @@ TIM.renderReport = function (inspection) {
     <div class="side right"></div>
     <header class="report-head">
       <div class="logo-cell"><img src="assets/logo.png" alt="TIM Teman Inspeksi Mobil"></div>
-      <div class="head-main">
-        <div class="tanggal">Tanggal : ${TIM.escapeHtml(TIM.formatTanggalLaporan(inspection.tanggal))}</div>
-        <div class="title">Report Inspeksi</div>
+      <div class="tanggal">Tanggal : ${TIM.escapeHtml(TIM.formatTanggalLaporan(inspection.tanggal))}</div>
+      <div class="title">Report Inspeksi</div>
+      <div class="grade-stamp">
+        <span>GRADE</span>
+        <strong>${TIM.escapeHtml(inspection.grade || "-")}</strong>
       </div>
     </header>
 
     <table class="grid detail">
       <tr>
-        <td class="section" colspan="2">Detail Mobil</td>
-        <td class="section">Grade</td>
-        <td class="grade">${TIM.escapeHtml(inspection.grade)}</td>
+        <td class="section" colspan="4">Detail Mobil</td>
       </tr>
       <tr>
         <td class="label">Plat Nomor</td>

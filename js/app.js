@@ -474,7 +474,28 @@ TIM.pdfBreakPositions = function (sheet, canvas) {
 };
 
 TIM.buildPdfFromCanvas = function (canvas, breakYs) {
-  const pdf = new window.jspdf.jsPDF("p", "mm", "a4");
+  const ownerPassword = "TIM-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+  let pdf;
+  try {
+    pdf = new window.jspdf.jsPDF({
+      orientation: "p",
+      unit: "mm",
+      format: "a4",
+      encryption: {
+        userPassword: "",
+        ownerPassword: ownerPassword,
+        userPermissions: ["print"]
+      }
+    });
+  } catch (err) {
+    pdf = new window.jspdf.jsPDF("p", "mm", "a4");
+  }
+  pdf.setProperties({
+    title: "Report Inspeksi TIM",
+    subject: "Protected image report",
+    author: "Teman Inspeksi Mobil",
+    creator: "Teman Inspeksi Mobil"
+  });
   const pageWidth = 210;
   const pageHeight = 297;
   const pxPerMm = canvas.width / pageWidth;
