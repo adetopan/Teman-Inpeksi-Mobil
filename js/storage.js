@@ -135,7 +135,7 @@ TIM.fileToDataUrl = function (file) {
   });
 };
 
-TIM.compressImage = function (file, maxSize = 1400, quality = 0.78) {
+TIM.compressImage = function (file, maxSize = 2400, quality = 0.92) {
   return new Promise((resolve, reject) => {
     const img = new Image();
     const url = URL.createObjectURL(file);
@@ -145,6 +145,8 @@ TIM.compressImage = function (file, maxSize = 1400, quality = 0.78) {
       canvas.width = Math.round(img.width * scale);
       canvas.height = Math.round(img.height * scale);
       const ctx = canvas.getContext("2d");
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "high";
       ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
       URL.revokeObjectURL(url);
       resolve(canvas.toDataURL("image/jpeg", quality));

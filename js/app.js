@@ -164,12 +164,20 @@ TIM.collectForm = function () {
     data[el.dataset.field] = el.value;
   });
   ["rangka", "fiturInterior", "interior", "eksterior", "kakiKaki", "mesin", "performa"].forEach((group) => {
+    const prevRows = data[group] || [];
     const rows = [];
-    TIM.$$(`tr[data-row-group="${group}"]`).forEach((tr) => {
+    TIM.$$(`tr[data-row-group="${group}"]`).forEach((tr, index) => {
       const row = {};
+      const prev = prevRows[index] || {};
       tr.querySelectorAll("[data-col]").forEach((el) => {
         row[el.dataset.col] = el.value;
       });
+      if (prev.photo) row.photo = prev.photo;
+      if (prev.photoView) row.photoView = prev.photoView;
+      if (TIM.isPhotoSrc(prev.paintScanner)) {
+        row.paintScanner = prev.paintScanner;
+        if (prev.paintView) row.paintView = prev.paintView;
+      }
       rows.push(row);
     });
     data[group] = rows;
@@ -238,7 +246,7 @@ TIM.onPhoto = async function (key, file) {
   TIM.state.current.photos = TIM.state.current.photos || {};
   TIM.state.current.photos[key] = await TIM.compressImage(file);
   TIM.state.current.photoFocus = TIM.state.current.photoFocus || {};
-  TIM.state.current.photoFocus[key] = { x: 50, y: 50 };
+  TIM.state.current.photoFocus[key] = { x: 50, y: 50, scale: 1 };
   TIM.markDirty();
   TIM.render();
 };
@@ -251,34 +259,112 @@ TIM.clearPhoto = function (key) {
   TIM.render();
 };
 
-TIM.setPhotoFocus = function (key, x, y) {
-  if (!TIM.state.current) return;
-  TIM.state.current.photoFocus = TIM.state.current.photoFocus || {};
-  TIM.state.current.photoFocus[key] = {
-    x: Math.max(0, Math.min(100, x)),
-    y: Math.max(0, Math.min(100, y))
-  };
+TIM.getPhotoTarget = function (el) {
+  const group = el.dataset.rowGroup;
+  if (group) {
+    const index = Number(el.dataset.index);
+    const field = el.dataset.photoField || "photo";
+    const viewField = field === "paintScanner" ? "paintView" : "photoView";
+    const row = (TIM.state.current[group] || [])[index];
+    return { type: "row", group, index, field, viewField, row };
+  }
+  return { type: "slot", key: el.dataset.photoKey || el.dataset.key };
 };
 
-TIM.bindPhotoDrag = function () {
-  TIM.$$(".photo-frame[data-photo-key]").forEach((frame) => {
-    const key = frame.dataset.photoKey;
-    if (!key) return;
+TIM.readPhotoView = function (target) {
+  if (target.type === "row" && target.row) return TIM.normalizePhotoView(target.row[target.viewField]);
+  return TIM.photoViewOf(TIM.state.current, target.key);
+};
+
+TIM.writePhotoView = function (target, view) {
+  const next = TIM.normalizePhotoView(view);
+  if (target.type === "row" && target.row) {
+    target.row[target.viewField] = next;
+    return next;
+  }
+  TIM.state.current.photoFocus = TIM.state.current.photoFocus || {};
+  TIM.state.current.photoFocus[target.key] = next;
+  return next;
+};
+
+TIM.applyPhotoStyle = function (img, view) {
+  if (!img) return;
+  const v = TIM.normalizePhotoView(view);
+  img.style.transform = "translate(" + (v.x - 50) + "%," + (v.y - 50) + "%) scale(" + v.scale + ")";
+  img.style.transformOrigin = "center center";
+};
+
+TIM.nudgeZoom = function (el, delta) {
+  if (!TIM.state.current) return;
+  const target = TIM.getPhotoTarget(el);
+  const view = TIM.readPhotoView(target);
+  view.scale = view.scale + delta;
+  const next = TIM.writePhotoView(target, view);
+  const frame = el.closest(".photo-preview") || el.closest(".photo-box") || el.closest(".photo-slot") || el.closest("td");
+  const img = frame ? frame.querySelector("img") : null;
+  TIM.applyPhotoStyle(img, next);
+  TIM.markDirty();
+};
+
+TIM.onRowPhoto = async function (group, index, field, file) {
+  if (!file) return;
+  TIM.collectForm();
+  const row = (TIM.state.current[group] || [])[index];
+  if (!row) return;
+  row[field] = await TIM.compressImage(file);
+  if (field === "paintScanner") row.paintView = { x: 50, y: 50, scale: 1 };
+  else row.photoView = { x: 50, y: 50, scale: 1 };
+  TIM.markDirty();
+  TIM.render();
+};
+
+TIM.clearRowPhoto = function (group, index, field) {
+  TIM.collectForm();
+  const row = (TIM.state.current[group] || [])[index];
+  if (!row) return;
+  row[field] = "";
+  TIM.markDirty();
+  TIM.render();
+};
+
+TIM.photoWidget = function (src, attrs, view) {
+  const attr = Object.keys(attrs).map((key) => key + "=\"" + TIM.escapeHtml(attrs[key]) + "\"").join(" ");
+  if (!src) {
+    return `<div class="photo-preview photo-preview-empty"><em>Unggah foto</em></div>`;
+  }
+  const v = TIM.normalizePhotoView(view);
+  return `<div class="photo-preview">
+    <div class="photo-frame" ${attr}>
+      <img src="${src}" alt="" draggable="false" style="${TIM.photoTransformStyle(v)}">
+    </div>
+    <div class="zoom-bar">
+      <button type="button" class="zoom-btn" data-action="zoom-out" ${attr} title="Zoom out">−</button>
+      <button type="button" class="zoom-btn" data-action="zoom-in" ${attr} title="Zoom in">+</button>
+    </div>
+  </div>`;
+};
+
+TIM.bindPhotoInteract = function () {
+  TIM.$$(".photo-frame[data-photo-key], .photo-frame[data-row-group]").forEach((frame) => {
     frame.addEventListener("pointerdown", (e) => {
+      if (e.target.closest(".zoom-bar")) return;
       e.preventDefault();
       const img = frame.querySelector("img");
       if (!img) return;
-      const start = TIM.photoFocusOf(TIM.state.current, key);
+      const target = TIM.getPhotoTarget(frame);
+      const start = TIM.readPhotoView(target);
       const originX = e.clientX;
       const originY = e.clientY;
       frame.setPointerCapture(e.pointerId);
       const move = (ev) => {
-        const dx = ((ev.clientX - originX) / frame.clientWidth) * 100;
-        const dy = ((ev.clientY - originY) / frame.clientHeight) * 100;
-        const nextX = start.x - dx;
-        const nextY = start.y - dy;
-        TIM.setPhotoFocus(key, nextX, nextY);
-        img.style.objectPosition = TIM.state.current.photoFocus[key].x + "% " + TIM.state.current.photoFocus[key].y + "%";
+        const dx = ((ev.clientX - originX) / Math.max(frame.clientWidth, 1)) * 100 / start.scale;
+        const dy = ((ev.clientY - originY) / Math.max(frame.clientHeight, 1)) * 100 / start.scale;
+        const next = TIM.writePhotoView(target, {
+          x: start.x - dx,
+          y: start.y - dy,
+          scale: start.scale
+        });
+        TIM.applyPhotoStyle(img, next);
       };
       const up = async () => {
         frame.removeEventListener("pointermove", move);
@@ -289,6 +375,10 @@ TIM.bindPhotoDrag = function () {
       frame.addEventListener("pointermove", move);
       frame.addEventListener("pointerup", up);
     });
+    frame.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      TIM.nudgeZoom(frame, e.deltaY < 0 ? 0.15 : -0.15);
+    }, { passive: false });
   });
 };
 
@@ -314,28 +404,41 @@ TIM.renderReportCanvas = async function () {
   const sheet = TIM.$(".sheet");
   if (!sheet) throw new Error("Report belum tampil");
   await TIM.waitForImages(sheet);
+  const ratio = window.devicePixelRatio || 1;
+  const scale = Math.max(3, Math.min(4, Math.round(ratio) + 2));
   return html2canvas(sheet, {
-    scale: 2,
+    scale: scale,
     useCORS: true,
-    backgroundColor: "#ffffff"
+    backgroundColor: "#ffffff",
+    letterRendering: true,
+    logging: false
   });
 };
 
 TIM.buildPdfFromCanvas = function (canvas) {
-  const img = canvas.toDataURL("image/jpeg", 0.92);
   const pdf = new window.jspdf.jsPDF("p", "mm", "a4");
   const pageWidth = 210;
   const pageHeight = 297;
-  const imgHeight = (canvas.height * pageWidth) / canvas.width;
-  let heightLeft = imgHeight;
-  let position = 0;
-  pdf.addImage(img, "JPEG", 0, position, pageWidth, imgHeight);
-  heightLeft -= pageHeight;
-  while (heightLeft > 0) {
-    position = heightLeft - imgHeight;
-    pdf.addPage();
-    pdf.addImage(img, "JPEG", 0, position, pageWidth, imgHeight);
-    heightLeft -= pageHeight;
+  const pxPerMm = canvas.width / pageWidth;
+  const pageHeightPx = Math.round(pageHeight * pxPerMm);
+  let y = 0;
+  let page = 0;
+  while (y < canvas.height) {
+    const sliceH = Math.min(pageHeightPx, canvas.height - y);
+    const slice = document.createElement("canvas");
+    slice.width = canvas.width;
+    slice.height = sliceH;
+    const ctx = slice.getContext("2d");
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, slice.width, slice.height);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(canvas, 0, y, canvas.width, sliceH, 0, 0, canvas.width, sliceH);
+    const img = slice.toDataURL("image/jpeg", 0.96);
+    if (page > 0) pdf.addPage();
+    pdf.addImage(img, "JPEG", 0, 0, pageWidth, sliceH / pxPerMm, undefined, "MEDIUM");
+    y += sliceH;
+    page += 1;
   }
   return pdf.output("blob");
 };
@@ -346,7 +449,7 @@ TIM.buildPdfBlob = async function () {
 };
 
 TIM.canvasToJpegBlob = function (canvas) {
-  return new Promise((resolve) => canvas.toBlob((blob) => resolve(blob), "image/jpeg", 0.86));
+  return new Promise((resolve) => canvas.toBlob((blob) => resolve(blob), "image/jpeg", 0.94));
 };
 
 TIM.buildPageImageFiles = async function (canvas, basename) {
@@ -544,7 +647,7 @@ TIM.renderDashboard = function () {
   `;
 };
 
-TIM.rowTable = function (group, columns, lists = {}) {
+TIM.rowTable = function (group, columns) {
   const rows = TIM.state.current[group] || [];
   return `
     <div class="table-wrap">
@@ -556,6 +659,22 @@ TIM.rowTable = function (group, columns, lists = {}) {
           ${rows.map((row, index) => `
             <tr data-row-group="${group}">
               ${columns.map((col) => {
+                if (col.photo) {
+                  const src = TIM.isPhotoSrc(row[col.key]) ? row[col.key] : "";
+                  const view = col.key === "paintScanner" ? row.paintView : row.photoView;
+                  const attrs = {
+                    "data-row-group": group,
+                    "data-index": String(index),
+                    "data-photo-field": col.key
+                  };
+                  return `<td class="cell-photo">
+                    ${TIM.photoWidget(src, attrs, view)}
+                    <div class="photo-actions">
+                      <label class="btn file-btn">Pilih Foto<input type="file" accept="image/*" data-row-photo="${group}" data-index="${index}" data-photo-field="${col.key}"></label>
+                      ${src ? `<button type="button" class="btn danger" data-action="clear-row-photo" data-row-group="${group}" data-index="${index}" data-photo-field="${col.key}">Hapus</button>` : ""}
+                    </div>
+                  </td>`;
+                }
                 const value = row[col.key] || "";
                 if (col.list) {
                   return `<td><select data-col="${col.key}">${TIM.optionHtml(col.list, value)}</select></td>`;
@@ -578,18 +697,16 @@ TIM.rowTable = function (group, columns, lists = {}) {
 TIM.photoEditor = function () {
   const photos = TIM.state.current.photos || {};
   return `<div class="photo-grid">${TIM.PHOTO_SLOTS.map((slot) => {
-    const focus = TIM.photoFocusOf(TIM.state.current, slot.key);
+    const view = TIM.photoViewOf(TIM.state.current, slot.key);
     return `
     <article class="photo-card">
       <div class="photo-label-bar">${TIM.escapeHtml(slot.label)}</div>
-      <div class="photo-preview">${photos[slot.key]
-        ? `<div class="photo-frame" data-photo-key="${slot.key}"><img src="${photos[slot.key]}" alt="${TIM.escapeHtml(slot.label)}" draggable="false" style="object-position:${focus.x}% ${focus.y}%"></div>`
-        : `<em>Unggah foto</em>`}</div>
+      ${TIM.photoWidget(photos[slot.key], { "data-photo-key": slot.key }, view)}
       <div class="photo-actions">
         <label class="btn file-btn">Pilih Foto<input type="file" accept="image/*" data-photo="${slot.key}"></label>
         ${photos[slot.key] ? `<button type="button" class="btn danger" data-action="clear-photo" data-key="${slot.key}">Hapus</button>` : ""}
       </div>
-      ${photos[slot.key] ? `<p class="photo-hint">Geser foto</p>` : ""}
+      ${photos[slot.key] ? `<p class="photo-hint">Zoom +/− atau geser foto</p>` : ""}
     </article>`;
   }).join("")}</div>`;
 };
@@ -695,42 +812,42 @@ TIM.renderEditor = function () {
           <h3>Fitur Interior</h3>
           ${TIM.rowTable("fiturInterior", [
             { key: "part", label: "Part", list: TIM.LISTS.fitur },
-            { key: "presentase", label: "Presentase", list: TIM.LISTS.presentase },
+            { key: "photo", label: "Foto", photo: true },
             { key: "harga", label: "Harga" },
             { key: "kondisi", label: "Kondisi", area: true }
           ])}
           <h3>Interior</h3>
           ${TIM.rowTable("interior", [
             { key: "part", label: "Part", list: TIM.LISTS.interior },
-            { key: "presentase", label: "Presentase", list: TIM.LISTS.presentase },
+            { key: "photo", label: "Foto", photo: true },
             { key: "harga", label: "Harga" },
             { key: "kondisi", label: "Kondisi", area: true }
           ])}
           <h3>Eksterior</h3>
           ${TIM.rowTable("eksterior", [
             { key: "part", label: "Part", list: TIM.LISTS.eksterior },
-            { key: "paintScanner", label: "Paint Scanner" },
+            { key: "paintScanner", label: "Foto Paint Scanner", photo: true },
             { key: "harga", label: "Harga" },
             { key: "kondisi", label: "Kondisi", area: true }
           ])}
           <h3>Ban, Kaki-kaki, dan Velg</h3>
           ${TIM.rowTable("kakiKaki", [
             { key: "part", label: "Part", list: TIM.LISTS.kakiKaki },
-            { key: "presentase", label: "Presentase", list: TIM.LISTS.presentase },
+            { key: "photo", label: "Foto", photo: true },
             { key: "harga", label: "Harga" },
             { key: "kondisi", label: "Kondisi", area: true }
           ])}
           <h3>Mesin, Transmisi, dan Gardan</h3>
           ${TIM.rowTable("mesin", [
             { key: "part", label: "Part", list: TIM.LISTS.mesin },
-            { key: "presentase", label: "Presentase", list: TIM.LISTS.presentase },
+            { key: "photo", label: "Foto", photo: true },
             { key: "harga", label: "Harga" },
             { key: "kondisi", label: "Kondisi", area: true }
           ])}
           <h3>Performa Kendaraan</h3>
           ${TIM.rowTable("performa", [
             { key: "part", label: "Part", list: TIM.LISTS.performa },
-            { key: "presentase", label: "Presentase", list: TIM.LISTS.presentase },
+            { key: "photo", label: "Foto", photo: true },
             { key: "harga", label: "Harga" },
             { key: "kondisi", label: "Kondisi", area: true }
           ])}
@@ -767,7 +884,7 @@ TIM.renderReportView = function () {
       <input id="waPhone" type="tel" placeholder="No. WhatsApp, contoh 0812..." value="${TIM.escapeHtml(TIM.state.waPhone || "")}">
       <button class="btn wa" data-action="whatsapp">Kirim WhatsApp</button>
     </div>
-    <p class="photo-hint no-print">Geser foto di laporan untuk mengatur bagian yang tampil di kolom.</p>
+    <p class="photo-hint no-print">Zoom +/− atau geser foto di laporan untuk mengatur tampilan.</p>
     <div class="report-stage">${TIM.renderReport(TIM.state.current)}</div>
   `;
 };
@@ -779,7 +896,7 @@ TIM.render = function () {
   if (TIM.state.view === "edit") app.innerHTML = TIM.renderEditor();
   if (TIM.state.view === "report") app.innerHTML = TIM.renderReportView();
   TIM.bind();
-  TIM.bindPhotoDrag();
+  TIM.bindPhotoInteract();
 };
 
 TIM.bind = function () {
@@ -825,6 +942,9 @@ TIM.bind = function () {
       if (action === "add-row") TIM.addRow(el.dataset.rowGroup);
       if (action === "remove-row") TIM.removeRow(el.dataset.rowGroup, Number(el.dataset.index));
       if (action === "clear-photo") TIM.clearPhoto(el.dataset.key);
+      if (action === "clear-row-photo") TIM.clearRowPhoto(el.dataset.rowGroup, Number(el.dataset.index), el.dataset.photoField);
+      if (action === "zoom-in") TIM.nudgeZoom(el, 0.25);
+      if (action === "zoom-out") TIM.nudgeZoom(el, -0.25);
     });
   });
 
@@ -835,6 +955,10 @@ TIM.bind = function () {
 
   TIM.$$("[data-photo]").forEach((el) => {
     el.addEventListener("change", (e) => TIM.onPhoto(el.dataset.photo, e.target.files[0]));
+  });
+
+  TIM.$$("[data-row-photo]").forEach((el) => {
+    el.addEventListener("change", (e) => TIM.onRowPhoto(el.dataset.rowPhoto, Number(el.dataset.index), el.dataset.photoField, e.target.files[0]));
   });
 
   const waPhone = TIM.$("#waPhone");

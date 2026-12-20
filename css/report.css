@@ -150,6 +150,17 @@
   user-select: none;
   background: #fff;
 }
+.finding-photo {
+  height: 32mm;
+  padding: 0 !important;
+  background: #fff !important;
+  position: relative;
+  overflow: hidden;
+}
+.finding-frame {
+  position: absolute;
+  inset: 0;
+}
 .photo-empty {
   height: 100%;
   min-height: 28mm;

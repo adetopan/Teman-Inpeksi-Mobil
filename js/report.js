@@ -18,28 +18,40 @@ TIM.photoSrc = function (inspection, key) {
   }
 };
 
-TIM.photoCell = function (src, alt, key, inspection) {
+TIM.photoCell = function (src, alt, key, inspection, view) {
   if (!src) return `<div class="photo-empty">${TIM.escapeHtml(alt || "Foto")}</div>`;
-  const focus = TIM.photoFocusOf(inspection, key);
+  const v = view || TIM.photoViewOf(inspection, key);
   return `<div class="photo-frame" data-photo-key="${TIM.escapeHtml(key || "")}">
-    <img src="${src}" alt="${TIM.escapeHtml(alt || "")}" draggable="false" style="object-position:${focus.x}% ${focus.y}%">
+    <img src="${src}" alt="${TIM.escapeHtml(alt || "")}" draggable="false" style="${TIM.photoTransformStyle(v)}">
+  </div>`;
+};
+
+TIM.findingPhotoCell = function (row, kind, index) {
+  const src = kind === "eksterior" ? row.paintScanner : row.photo;
+  if (!TIM.isPhotoSrc(src)) return "";
+  const view = kind === "eksterior" ? row.paintView : row.photoView;
+  const v = TIM.normalizePhotoView(view);
+  const group = kind === "eksterior" ? "eksterior" : "";
+  const field = kind === "eksterior" ? "paintScanner" : "photo";
+  const bind = group
+    ? `data-row-group="${group}" data-index="${index}" data-photo-field="${field}"`
+    : `data-row-group="${kind}" data-index="${index}" data-photo-field="photo"`;
+  return `<div class="photo-frame finding-frame" ${bind}>
+    <img src="${src}" alt="" draggable="false" style="${TIM.photoTransformStyle(v)}">
   </div>`;
 };
 
 TIM.renderFindingRows = function (rows, kind) {
-  const filled = (rows || []).filter((row) => row.part || row.kondisi || row.harga || row.presentase || row.paintScanner);
-  if (!filled.length) {
-    return `<tr><td class="label"></td><td class="value"></td><td class="value"></td><td class="note"></td></tr>`;
-  }
-  return filled.map((row) => {
-    const mid = kind === "eksterior" ? row.paintScanner : TIM.formatPercent(row.presentase);
+  const html = (rows || []).map((row, index) => {
+    if (!(row.part || row.kondisi || row.harga || TIM.isPhotoSrc(row.photo) || TIM.isPhotoSrc(row.paintScanner))) return "";
     return `<tr>
       <td class="label">${TIM.escapeHtml(row.part)}</td>
-      <td class="value">${TIM.escapeHtml(mid)}</td>
+      <td class="value finding-photo">${TIM.findingPhotoCell(row, kind, index)}</td>
       <td class="value">${row.harga ? TIM.escapeHtml(TIM.formatRupiah(row.harga)) : ""}</td>
       <td class="note">${TIM.escapeHtml(row.kondisi)}</td>
     </tr>`;
   }).join("");
+  return html || `<tr><td class="label"></td><td class="value"></td><td class="value"></td><td class="note"></td></tr>`;
 };
 
 TIM.findingTable = function (title, rows, kind, midLabel) {
@@ -164,12 +176,12 @@ TIM.renderReport = function (inspection) {
       `).join("")}
     </table>
 
-    ${TIM.findingTable("FITUR INTERIOR", inspection.fiturInterior, "std", "Presentase")}
-    ${TIM.findingTable("INTERIOR", inspection.interior, "std", "Presentase")}
-    ${TIM.findingTable("Eksterior", inspection.eksterior, "eksterior", "Paint Scanner")}
-    ${TIM.findingTable("Ban Kaki kaki Dan Velg", inspection.kakiKaki, "std", "Presentase")}
-    ${TIM.findingTable("Mesin, Transmisi, Dan Gardan", inspection.mesin, "std", "Presentase")}
-    ${TIM.findingTable("Performa Kendaraan", inspection.performa, "std", "Presentase")}
+    ${TIM.findingTable("FITUR INTERIOR", inspection.fiturInterior, "fiturInterior", "Foto")}
+    ${TIM.findingTable("INTERIOR", inspection.interior, "interior", "Foto")}
+    ${TIM.findingTable("Eksterior", inspection.eksterior, "eksterior", "Foto Paint Scanner")}
+    ${TIM.findingTable("Ban Kaki kaki Dan Velg", inspection.kakiKaki, "kakiKaki", "Foto")}
+    ${TIM.findingTable("Mesin, Transmisi, Dan Gardan", inspection.mesin, "mesin", "Foto")}
+    ${TIM.findingTable("Performa Kendaraan", inspection.performa, "performa", "Foto")}
 
     <table class="grid kesimpulan">
       <tr>

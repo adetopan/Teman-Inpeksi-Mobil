@@ -71,9 +71,9 @@ TIM.PHOTO_SLOTS = [
 ];
 
 TIM.emptyRow = function (kind) {
-  if (kind === "eksterior") return { part: "", paintScanner: "", harga: "", kondisi: "" };
+  if (kind === "eksterior") return { part: "", paintScanner: "", paintView: { x: 50, y: 50, scale: 1 }, harga: "", kondisi: "" };
   if (kind === "rangka") return { part: "", status: "Aman", temuan: "", catatan: "" };
-  return { part: "", presentase: "", harga: "", kondisi: "" };
+  return { part: "", photo: "", photoView: { x: 50, y: 50, scale: 1 }, harga: "", kondisi: "" };
 };
 
 TIM.createBlankInspection = function () {
@@ -123,12 +123,12 @@ TIM.createBlankInspection = function () {
     rangka: TIM.RANGKA_PARTS.map((part) => ({ part, status: "Aman", temuan: "", catatan: "" })),
     fiturInterior: [TIM.emptyRow("fitur"), TIM.emptyRow("fitur")],
     interior: [TIM.emptyRow("interior")],
-    eksterior: TIM.EKSTERIOR_PARTS.map((part) => ({ part, paintScanner: "", harga: "", kondisi: "" })),
+    eksterior: TIM.EKSTERIOR_PARTS.map((part) => ({ part, paintScanner: "", paintView: { x: 50, y: 50, scale: 1 }, harga: "", kondisi: "" })),
     kakiKaki: [TIM.emptyRow("kaki"), TIM.emptyRow("kaki"), TIM.emptyRow("kaki")],
     mesin: [TIM.emptyRow("mesin")],
     performa: [
-      { part: "Hasil Test Jalan", presentase: "", harga: "", kondisi: "" },
-      { part: "Lubang Oli", presentase: "", harga: "", kondisi: "" }
+      { part: "Hasil Test Jalan", photo: "", photoView: { x: 50, y: 50, scale: 1 }, harga: "", kondisi: "" },
+      { part: "Lubang Oli", photo: "", photoView: { x: 50, y: 50, scale: 1 }, harga: "", kondisi: "" }
     ],
     kesimpulanTabrak: "Bukan Bekas Tabrak",
     kesimpulanBanjir: "Bukan Bekas Banjir",
@@ -151,12 +151,35 @@ TIM.isBlankInspection = function (item) {
     && !hasPhoto;
 };
 
-TIM.photoFocusOf = function (inspection, key) {
-  const focus = inspection && inspection.photoFocus && inspection.photoFocus[key];
+TIM.isPhotoSrc = function (value) {
+  const src = String(value || "");
+  return src.startsWith("data:image") || src.startsWith("blob:") || src.startsWith("http") || src.startsWith("assets/");
+};
+
+TIM.normalizePhotoView = function (view) {
+  const x = view && view.x != null ? Number(view.x) : 50;
+  const y = view && view.y != null ? Number(view.y) : 50;
+  const scale = view && view.scale != null ? Number(view.scale) : 1;
   return {
-    x: focus && focus.x != null ? Number(focus.x) : 50,
-    y: focus && focus.y != null ? Number(focus.y) : 50
+    x: Math.max(0, Math.min(100, Number.isFinite(x) ? x : 50)),
+    y: Math.max(0, Math.min(100, Number.isFinite(y) ? y : 50)),
+    scale: Math.max(1, Math.min(4, Number.isFinite(scale) ? scale : 1))
   };
+};
+
+TIM.photoViewOf = function (inspection, key, rowView) {
+  if (rowView) return TIM.normalizePhotoView(rowView);
+  const focus = inspection && inspection.photoFocus && inspection.photoFocus[key];
+  return TIM.normalizePhotoView(focus);
+};
+
+TIM.photoFocusOf = function (inspection, key) {
+  return TIM.photoViewOf(inspection, key);
+};
+
+TIM.photoTransformStyle = function (view) {
+  const v = TIM.normalizePhotoView(view);
+  return "transform:translate(" + (v.x - 50) + "%," + (v.y - 50) + "%) scale(" + v.scale + ");transform-origin:center center;";
 };
 
 TIM.uid = function () {
