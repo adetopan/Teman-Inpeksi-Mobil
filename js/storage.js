@@ -135,28 +135,60 @@ TIM.fileToDataUrl = function (file) {
   });
 };
 
-TIM.compressImage = function (file, maxSize = 2400, quality = 0.92) {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    const url = URL.createObjectURL(file);
-    img.onload = () => {
-      const scale = Math.min(1, maxSize / Math.max(img.width, img.height));
-      const canvas = document.createElement("canvas");
-      canvas.width = Math.round(img.width * scale);
-      canvas.height = Math.round(img.height * scale);
-      const ctx = canvas.getContext("2d");
-      ctx.imageSmoothingEnabled = true;
-      ctx.imageSmoothingQuality = "high";
-      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-      URL.revokeObjectURL(url);
-      resolve(canvas.toDataURL("image/jpeg", quality));
-    };
-    img.onerror = () => {
-      URL.revokeObjectURL(url);
-      reject(new Error("Gagal membaca foto"));
-    };
-    img.src = url;
-  });
+TIM.drawScaledImage = function (source, width, height) {
+  let canvas = document.createElement("canvas");
+  canvas.width = source.width;
+  canvas.height = source.height;
+  const first = canvas.getContext("2d");
+  first.imageSmoothingEnabled = true;
+  first.imageSmoothingQuality = "high";
+  first.drawImage(source, 0, 0);
+  while (canvas.width / 2 >= width && canvas.height / 2 >= height) {
+    const next = document.createElement("canvas");
+    next.width = Math.round(canvas.width / 2);
+    next.height = Math.round(canvas.height / 2);
+    const ctx = next.getContext("2d");
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(canvas, 0, 0, next.width, next.height);
+    canvas = next;
+  }
+  if (canvas.width === width && canvas.height === height) return canvas;
+  const out = document.createElement("canvas");
+  out.width = width;
+  out.height = height;
+  const octx = out.getContext("2d");
+  octx.imageSmoothingEnabled = true;
+  octx.imageSmoothingQuality = "high";
+  octx.drawImage(canvas, 0, 0, width, height);
+  return out;
+};
+
+TIM.compressImage = async function (file, maxSize = 3200, quality = 0.95) {
+  let source;
+  try {
+    source = await createImageBitmap(file, { imageOrientation: "from-image" });
+  } catch (err) {
+    source = await new Promise((resolve, reject) => {
+      const img = new Image();
+      const url = URL.createObjectURL(file);
+      img.onload = () => {
+        URL.revokeObjectURL(url);
+        resolve(img);
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(url);
+        reject(new Error("Gagal membaca foto"));
+      };
+      img.src = url;
+    });
+  }
+  const scale = Math.min(1, maxSize / Math.max(source.width, source.height));
+  const width = Math.max(1, Math.round(source.width * scale));
+  const height = Math.max(1, Math.round(source.height * scale));
+  const canvas = TIM.drawScaledImage(source, width, height);
+  if (source.close) source.close();
+  return canvas.toDataURL("image/jpeg", quality);
 };
 
 TIM.ensureSeed = async function () {

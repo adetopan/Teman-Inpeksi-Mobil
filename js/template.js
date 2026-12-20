@@ -179,7 +179,7 @@ TIM.photoFocusOf = function (inspection, key) {
 
 TIM.photoTransformStyle = function (view) {
   const v = TIM.normalizePhotoView(view);
-  return "transform:translate(" + (v.x - 50) + "%," + (v.y - 50) + "%) scale(" + v.scale + ");transform-origin:center center;";
+  return "object-position:" + v.x + "% " + v.y + "%;transform:scale(" + v.scale + ");transform-origin:" + v.x + "% " + v.y + "%;";
 };
 
 TIM.uid = function () {

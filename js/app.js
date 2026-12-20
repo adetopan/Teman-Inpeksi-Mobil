@@ -290,8 +290,9 @@ TIM.writePhotoView = function (target, view) {
 TIM.applyPhotoStyle = function (img, view) {
   if (!img) return;
   const v = TIM.normalizePhotoView(view);
-  img.style.transform = "translate(" + (v.x - 50) + "%," + (v.y - 50) + "%) scale(" + v.scale + ")";
-  img.style.transformOrigin = "center center";
+  img.style.objectPosition = v.x + "% " + v.y + "%";
+  img.style.transform = "scale(" + v.scale + ")";
+  img.style.transformOrigin = v.x + "% " + v.y + "%";
 };
 
 TIM.nudgeZoom = function (el, delta) {
@@ -345,7 +346,8 @@ TIM.photoWidget = function (src, attrs, view) {
 };
 
 TIM.bindPhotoInteract = function () {
-  TIM.$$(".photo-frame[data-photo-key], .photo-frame[data-row-group]").forEach((frame) => {
+  if (TIM.state.view === "report") return;
+  TIM.$$(".photo-preview .photo-frame[data-photo-key], .photo-preview .photo-frame[data-row-group]").forEach((frame) => {
     frame.addEventListener("pointerdown", (e) => {
       if (e.target.closest(".zoom-bar")) return;
       e.preventDefault();
@@ -411,7 +413,8 @@ TIM.renderReportCanvas = async function () {
     useCORS: true,
     backgroundColor: "#ffffff",
     letterRendering: true,
-    logging: false
+    logging: false,
+    imageTimeout: 15000
   });
 };
 
@@ -884,7 +887,7 @@ TIM.renderReportView = function () {
       <input id="waPhone" type="tel" placeholder="No. WhatsApp, contoh 0812..." value="${TIM.escapeHtml(TIM.state.waPhone || "")}">
       <button class="btn wa" data-action="whatsapp">Kirim WhatsApp</button>
     </div>
-    <p class="photo-hint no-print">Zoom +/− atau geser foto di laporan untuk mengatur tampilan.</p>
+    <p class="photo-hint no-print">Foto di report sudah terkunci sesuai pengaturan saat isi data.</p>
     <div class="report-stage">${TIM.renderReport(TIM.state.current)}</div>
   `;
 };

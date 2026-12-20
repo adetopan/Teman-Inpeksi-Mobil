@@ -136,19 +136,19 @@
   position: absolute;
   inset: 0;
   overflow: hidden;
-  cursor: grab;
+  cursor: default;
+  pointer-events: none;
   touch-action: none;
 }
-.sheet .photo-frame:active { cursor: grabbing; }
 .sheet .photo-box img, .sheet .photo-slot img, .sheet .photo-frame img {
   width: 100%;
   height: 100%;
-  object-fit: contain;
+  object-fit: cover;
   object-position: center;
   display: block;
   pointer-events: none;
   user-select: none;
-  background: #fff;
+  background: #111;
 }
 .finding-photo {
   height: 32mm;
