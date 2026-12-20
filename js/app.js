@@ -444,9 +444,8 @@ TIM.whatsappText = function (inspection) {
     "Grade: " + (inspection.grade || "-"),
     "Lokasi: " + (inspection.lokasi || "-"),
     "Kesimpulan: " + (inspection.kesimpulanTabrak || "-") + " / " + (inspection.kesimpulanBanjir || "-"),
-    "Total Estimasi: " + (TIM.formatRupiah(TIM.collectHarga(inspection)) || "Rp0"),
-    inspection.id ? "Lihat report: " + location.origin + location.pathname + "#/report/" + inspection.id : ""
-  ].filter(Boolean).join("\n");
+    "Total Estimasi: " + (TIM.formatRupiah(TIM.collectHarga(inspection)) || "Rp0")
+  ].join("\n");
 };
 
 TIM.renderReportCanvas = async function () {
@@ -597,10 +596,10 @@ TIM.downloadBlob = function (blob, filename) {
 };
 
 TIM.normalizeWaPhone = function (value) {
-  let phone = String(value || "").replace(/[^\d+]/g, "");
-  if (phone.startsWith("+")) phone = phone.slice(1);
+  let phone = String(value || "").replace(/[^\d]/g, "");
+  if (phone.startsWith("62") && phone.length >= 11) return phone;
   if (phone.startsWith("0")) phone = "62" + phone.slice(1);
-  if (phone.startsWith("8")) phone = "62" + phone;
+  else if (phone.startsWith("8")) phone = "62" + phone;
   return phone;
 };
 
