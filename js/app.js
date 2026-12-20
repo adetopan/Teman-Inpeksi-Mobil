@@ -103,20 +103,6 @@ TIM.chargeReportIfNeeded = async function () {
   } catch (err) {}
 };
 
-TIM.copyReportLink = async function () {
-  if (!TIM.state.current || TIM.state.isDraft) {
-    TIM.toast("Simpan inspeksi dulu sebelum membagikan tautan", "error");
-    return;
-  }
-  const url = location.origin + location.pathname + "#/report/" + TIM.state.current.id;
-  try {
-    await navigator.clipboard.writeText(url);
-    TIM.toast("Tautan report disalin. Bisa dibuka di browser lain.", "success");
-  } catch (err) {
-    window.prompt("Salin tautan report:", url);
-  }
-};
-
 TIM.openEditor = async function (id) {
   if (id === "baru") {
     if (!TIM.state.current || !TIM.state.isDraft) {
@@ -975,9 +961,7 @@ TIM.renderReportView = function () {
       <button class="btn primary" data-action="print">Cetak / Simpan PDF</button>
       <input id="waPhone" type="tel" placeholder="No. WhatsApp, contoh 0812..." value="${TIM.escapeHtml(TIM.state.waPhone || "")}">
       <button class="btn wa" data-action="whatsapp">Kirim WhatsApp</button>
-      <button class="btn" data-action="copy-link">Salin tautan report</button>
     </div>
-    <p class="photo-hint no-print">Foto di report sudah terkunci sesuai pengaturan saat isi data.</p>
     <div class="report-stage">${TIM.renderReport(TIM.state.current)}</div>
   `;
 };
@@ -1027,7 +1011,6 @@ TIM.bind = function () {
       }
       if (action === "print") TIM.downloadColoredPdf();
       if (action === "whatsapp") TIM.shareWhatsApp();
-      if (action === "copy-link") TIM.copyReportLink();
       if (action === "section") {
         TIM.collectForm();
         TIM.state.section = el.dataset.section;
