@@ -3,7 +3,34 @@ window.TIM = window.TIM || {};
 TIM.DB_NAME = "tim-inspeksi";
 TIM.DB_VERSION = 1;
 TIM.LS_KEY = "tim-inspeksi-data";
+TIM.DELETED_KEY = "tim-deleted-ids";
+TIM.SEED_DONE_KEY = "tim-seed-done";
 TIM.useLocal = false;
+
+TIM.readDeletedIds = function () {
+  try {
+    const rows = JSON.parse(localStorage.getItem(TIM.DELETED_KEY) || "[]");
+    return Array.isArray(rows) ? rows : [];
+  } catch (err) {
+    return [];
+  }
+};
+
+TIM.isDeletedId = function (id) {
+  return TIM.readDeletedIds().indexOf(id) !== -1;
+};
+
+TIM.markDeletedId = function (id) {
+  const ids = TIM.readDeletedIds().filter((item) => item !== id);
+  ids.push(id);
+  localStorage.setItem(TIM.DELETED_KEY, JSON.stringify(ids));
+  if (id === "sample_livina_2015") localStorage.setItem(TIM.SEED_DONE_KEY, "1");
+};
+
+TIM.clearDeletedId = function (id) {
+  const ids = TIM.readDeletedIds().filter((item) => item !== id);
+  localStorage.setItem(TIM.DELETED_KEY, JSON.stringify(ids));
+};
 
 TIM.readLocal = function () {
   try {
@@ -76,13 +103,13 @@ TIM.getLocalInspections = async function () {
 TIM.getAllInspections = async function () {
   const map = {};
   (await TIM.getLocalInspections()).forEach((item) => {
-    if (item && item.id) map[item.id] = item;
+    if (item && item.id && !TIM.isDeletedId(item.id)) map[item.id] = item;
   });
   try {
     const res = await fetch("/api/list-inspections");
     const data = await res.json();
     (data.items || []).forEach((item) => {
-      if (!item || !item.id) return;
+      if (!item || !item.id || TIM.isDeletedId(item.id)) return;
       const prev = map[item.id];
       if (!prev || String(item.updatedAt || "") > String(prev.updatedAt || "")) {
         map[item.id] = Object.assign({}, prev || {}, item);
@@ -95,6 +122,7 @@ TIM.getAllInspections = async function () {
 };
 
 TIM.getInspection = async function (id) {
+  if (TIM.isDeletedId(id)) return null;
   await TIM.ensureStore();
   let item = null;
   if (TIM.useLocal) item = TIM.readLocal()[id] || null;
@@ -204,6 +232,7 @@ TIM.pushCloudInspection = async function (inspection) {
 
 TIM.saveInspection = async function (inspection) {
   inspection.updatedAt = new Date().toISOString();
+  TIM.clearDeletedId(inspection.id);
   await TIM.saveInspectionLocal(inspection);
   try {
     await TIM.pushCloudInspection(inspection);
@@ -214,6 +243,7 @@ TIM.saveInspection = async function (inspection) {
 };
 
 TIM.deleteInspection = async function (id) {
+  TIM.markDeletedId(id);
   await TIM.ensureStore();
   if (TIM.useLocal) {
     const map = TIM.readLocal();
@@ -303,7 +333,12 @@ TIM.compressImage = async function (file, maxSize = 3200, quality = 0.95) {
 };
 
 TIM.ensureSeed = async function () {
+  if (localStorage.getItem(TIM.SEED_DONE_KEY) === "1") return;
+  if (TIM.isDeletedId("sample_livina_2015")) {
+    localStorage.setItem(TIM.SEED_DONE_KEY, "1");
+    return;
+  }
   const existing = await TIM.getInspection("sample_livina_2015");
+  localStorage.setItem(TIM.SEED_DONE_KEY, "1");
   if (existing) return;
-  await TIM.saveInspection(TIM.sampleInspection());
 };
